@@ -106,7 +106,74 @@ I gave the code to Copilot and asked it to find bugs, missing validation and err
 - **Explained the performance improvement.** Copilot explained that a `List` lookup is O(n) while a `Dictionary` lookup is O(1).
 - **Recommended next steps.** For production use, Copilot recommended Data Annotations, FluentValidation, and a global exception handling middleware instead of repeating `try-catch` in every endpoint. I plan to apply this in the next stage.
 
+---
+
+## Activity 3: Middleware
+
+To meet TechHive Solutions' corporate policies, the API needed request/response logging for auditing, standardized error handling across all endpoints, and token-based authentication. I used Copilot to create three custom middleware components and configure the pipeline.
+
+### Middleware components
+
+**1. ErrorHandlingMiddleware**
+- Wraps the rest of the pipeline in a `try-catch` block.
+- Catches any unhandled exception and returns `500` with a consistent JSON body:
+  ```json
+  { "error": "Internal server error." }
+  ```
+- Because errors are now handled centrally, I removed the repeated `try-catch` blocks from every endpoint that were added in Activity 2. This follows Copilot's earlier recommendation.
+
+**2. AuthenticationMiddleware**
+- Reads the `Authorization` header from each request.
+- Accepts only requests with a valid Bearer token (`Authorization: Bearer my-secret-token`).
+- Returns `401 Unauthorized` if the header is missing or the token is invalid.
+
+**3. LoggingMiddleware**
+- Uses `ILogger` to log the HTTP method, request path and response status code for every request that reaches the endpoints.
+- Example log output:
+  ```
+  HTTP GET /users => 200
+  ```
+
+### Pipeline configuration
+
+The middleware is registered in `Program.cs` in this order:
+
+```csharp
+app.UseMiddleware<ErrorHandlingMiddleware>();   // 1. catches errors from everything after it
+app.UseMiddleware<AuthenticationMiddleware>();  // 2. blocks unauthorized requests early
+app.UseMiddleware<LoggingMiddleware>();         // 3. logs authorized requests and their responses
+```
+
+- **Error handling comes first** so it can catch exceptions thrown anywhere later in the pipeline.
+- **Authentication comes second** so invalid requests are rejected before any further work is done, which improves both security and performance.
+- **Logging comes last** so it records the final status code returned by the endpoints.
+
+A test endpoint, `GET /test-error`, was added to throw an exception and verify the error handling middleware.
+
+### Test results
+
+| Test | Expected | Result |
+|---|---|---|
+| GET `/users` without a token | 401 Unauthorized | ✅ |
+| GET `/users` with a wrong token | 401 Unauthorized | ✅ |
+| GET `/users` with a valid token | 200, list of users | ✅ |
+| GET `/test-error` with a valid token | 500, `{"error":"Internal server error."}` | ✅ |
+| Terminal logs | `HTTP GET /users => 200` | ✅ |
+
+### How Copilot helped
+
+- **Generated all three middleware classes** from a single prompt describing the requirements.
+- **Configured the pipeline in the required order** and explained why each middleware is placed where it is.
+- **Added a test endpoint** (`/test-error`) so the error handling could be verified easily.
+- **Provided example requests** for authorized, unauthorized and error cases, which I used as test cases.
+- **Simplified the code.** Centralized error handling replaced the duplicated `try-catch` blocks in each endpoint.
+
+### Known limitations
+
+- The token is a hard-coded value for demonstration. In production it should be replaced with JWT authentication and stored securely (for example in configuration or a secrets store).
+- Because of the required order, requests rejected by authentication (401) are not logged. For full auditing, the logging middleware could be moved before authentication.
+
 ## Next steps
 
-- Global exception handling middleware
+- JWT-based authentication
 - Database integration
